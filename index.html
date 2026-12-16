@@ -619,6 +619,13 @@
   .vend .vend-op:has(input:checked) { background: var(--brand); border-color: var(--brand); color: #fff; }
   .vend-op:has(input:checked) .vend-av { background: #fff; color: var(--brand); }
   .vend-err { display: none; font-size: 13px; font-weight: 600; color: #000; margin-top: 10px; }
+  .vend-ck { display: none; width: 18px; height: 18px; margin-left: auto; flex-shrink: 0; stroke-width: 3; }
+  .vend-op:has(input:checked) .vend-ck { display: block; }
+  .vend-estado { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+  .vend-estado:empty { display: none; }
+  .vend-estado.ok { color: var(--brand); }
+  .vend-estado.ok::before { content: '✓ '; font-weight: 800; }
+  .vend-estado.mal { color: #000; }
   .vend.falta { border-color: #000; animation: vendFalta .35s ease; }
   .vend.falta .vend-err { display: block; }
   @keyframes vendFalta { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
@@ -628,6 +635,7 @@
   .drawer-body > .vend { grid-column: 1 / -1; margin: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 10px 20px; background: #fff; }
   .drawer-body > .vend .vend-t { margin: 0; flex: 1 1 260px; justify-content: flex-start; }
   .drawer-body > .vend .vend-ops { flex: 1 1 380px; }
+  .drawer-body > .vend .vend-estado { flex-basis: 100%; }
   .drawer-body > .vend .vend-err { flex-basis: 100%; margin: 0; }
   .drawer-body { grid-auto-rows: max-content; }
   .dw-col { display: grid; gap: 16px; grid-auto-rows: max-content; min-width: 0; }
@@ -636,8 +644,6 @@
   .ficha-datos dd { color: var(--ink); font-weight: 500; overflow-wrap: anywhere; white-space: pre-line; }
   .ficha-datos a { color: var(--brand); text-decoration: none; }
   .ficha-datos a:hover { text-decoration: underline; }
-  .asigna { display: flex; gap: 8px; align-items: flex-end; padding-top: 14px; border-top: 1px solid var(--line-2); }
-  .asigna .drawer-field-row { flex: 1; margin: 0; }
   .seg-form { margin: 0 0 20px; padding: 0 0 20px; border-top: 0; border-bottom: 1px solid var(--line-2); gap: 12px; }
   .seg-form label { font-size: 13px; font-weight: 600; color: var(--ink-2); }
   .seg-form .drawer-field-row { margin: 0; }
@@ -1075,13 +1081,6 @@
         <div class="drawer-section-title"><span class="t"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Datos del prospecto</span></div>
         <div class="drawer-section-body">
           <dl class="ficha-datos" id="drawerDatos"></dl>
-          <div class="asigna">
-            <div class="drawer-field-row">
-              <label for="drawerAsignado">Asignado a</label>
-              <select id="drawerAsignado"></select>
-            </div>
-            <button class="btn btn-ghost" onclick="guardar(this, guardarAsignado)">Guardar</button>
-          </div>
         </div>
       </div>
 
@@ -1267,10 +1266,15 @@ function montarVendedores() {
             <input type="radio" name="vend-${scope}" value="${escapeHtml(v)}">
             <span class="vend-av">${escapeHtml(initials(v))}</span>
             <span class="vend-n">${escapeHtml(v)}</span>
+            <svg class="ic vend-ck" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
           </label>`).join('')}
       </div>
-      <div class="vend-err" role="alert">Selecciona tu nombre para poder guardar.</div>`;
-    box.addEventListener('change', () => box.classList.remove('falta'));
+      <div class="vend-err" role="alert">Selecciona tu nombre para poder guardar.</div>
+      <div class="vend-estado" role="status"></div>`;
+    box.addEventListener('change', () => {
+      box.classList.remove('falta');
+      if (scope === 'ficha') elegirVendedorFicha();
+    });
   });
 }
 
@@ -2223,11 +2227,8 @@ function pintarDatosFicha() {
   document.getElementById('drawerEmpresaNombre').textContent = r.empresa;
   document.getElementById('drawerEtapa').value = r.etapa || '';
 
-  const sel = document.getElementById('drawerAsignado');
-  const opciones = r.asignado && !VENDEDORES.includes(r.asignado) ? [...VENDEDORES, r.asignado] : VENDEDORES;
-  sel.innerHTML = '<option value="">Sin asignar</option>' +
-    opciones.map(v => `<option>${escapeHtml(v)}</option>`).join('');
-  sel.value = r.asignado || '';
+  if (r.asignado) mostrarEstadoVendedor(`Guardado: cliente a cargo de ${r.asignado}`, 'ok');
+  else mostrarEstadoVendedor('Sin vendedor: elige un nombre para guardarlo');
 
   const nada = '<span class="no-data">Sin dato</span>';
   const ultimo = [r.ultimoVendedor, fechaBonita(r.ultimaActualizacion)].filter(Boolean).join(' · ');
@@ -2338,11 +2339,49 @@ function renderDrawerArchivos(archivos) {
   }).join('');
 }
 
-async function guardarAsignado() {
-  await guardarEnFicha({
-    action: 'updateAsignadoEtapa',
-    asignado: document.getElementById('drawerAsignado').value
-  }, 'Asignación guardada');
+function mostrarEstadoVendedor(texto, tipo = '') {
+  const el = cajaVendedor('ficha').querySelector('.vend-estado');
+  el.className = 'vend-estado ' + tipo;
+  el.textContent = texto;
+}
+
+// Elegir el nombre en la ficha guarda a ese vendedor como responsable del cliente.
+async function elegirVendedorFicha() {
+  const id = drawerId;
+  const r = getRow(id);
+  const box = cajaVendedor('ficha');
+  const elegido = box.querySelector('input:checked');
+  if (!r || !elegido) return;
+  const vendedor = elegido.value;
+
+  if (r.asignado === vendedor) return mostrarEstadoVendedor(`Guardado: cliente a cargo de ${vendedor}`, 'ok');
+  if (r.asignado && !confirm(`Este cliente está a cargo de ${r.asignado}. ¿Pasarlo a ${vendedor}?\n\nAceptar: el cliente queda a cargo de ${vendedor}.\nCancelar: ${vendedor} solo registra el movimiento.`)) {
+    return mostrarEstadoVendedor(`Registra ${vendedor}; el cliente sigue a cargo de ${r.asignado}`);
+  }
+
+  const opciones = box.querySelectorAll('input');
+  opciones.forEach(i => { i.disabled = true; });
+  mostrarEstadoVendedor('Guardando…');
+  try {
+    await postToAppsScript({ action: 'updateAsignadoEtapa', ...identidad(r), asignado: vendedor, vendedor });
+    r.asignado = vendedor;
+    toast(`${r.empresa}: a cargo de ${vendedor}`);
+    if (drawerId === id) mostrarEstadoVendedor(`Guardado: cliente a cargo de ${vendedor}`, 'ok');
+    await Promise.all([recargarSheets(false), drawerId === id ? cargarNotas() : null]);
+    if (drawerId === id) {
+      const etapa = document.getElementById('drawerEtapa').value; // conserva lo que se esté capturando
+      pintarDatosFicha();
+      document.getElementById('drawerEtapa').value = etapa;
+    }
+  } catch (error) {
+    if (drawerId === id) {
+      limpiarVendedor('ficha');
+      mostrarEstadoVendedor('No se guardó. Vuelve a elegir el nombre.', 'mal');
+    }
+    toast(error.message || 'No se pudo guardar', true);
+  } finally {
+    opciones.forEach(i => { i.disabled = false; });
+  }
 }
 
 async function agregarNota() {
